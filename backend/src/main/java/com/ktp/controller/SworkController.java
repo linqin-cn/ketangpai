@@ -56,7 +56,12 @@ public class SworkController {
     @PostMapping("/updateScore")
     public Map<String, Object> updateScore(@RequestBody Map<String, String> info) {
         Map<String, Object> result = new HashMap<>();
-        result.put("result", sworkMapper.updateScore(info.get("id"), Float.parseFloat(info.get("score"))));
+        try {
+            result.put("result", sworkMapper.updateScore(info.get("id"), Float.parseFloat(info.get("score"))));
+        } catch (NumberFormatException e) {
+            result.put("result", 0);
+            result.put("msg", "评分必须是数字");
+        }
         return result;
     }
 

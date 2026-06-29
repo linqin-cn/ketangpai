@@ -29,10 +29,10 @@ public interface SworkMapper extends BaseMapper<Swork> {
             "WHERE student.sid NOT IN (SELECT sid FROM swork WHERE twid = #{twid})")
     List<Map<String, Object>> getUnsubmittedStudents(@Param("twid") String twid, @Param("cid") String cid);
 
-    @Update("UPDATE swork SET correction = #{correction} WHERE swid = #{swid}")
+    @Update("UPDATE swork SET correction = #{correction}, correct = 1 WHERE swid = #{swid}")
     int updateCorrection(@Param("swid") String swid, @Param("correction") String correction);
 
-    @Update("UPDATE swork SET score = #{score} WHERE swid = #{swid}")
+    @Update("UPDATE swork SET score = #{score}, correct = 1 WHERE swid = #{swid}")
     int updateScore(@Param("swid") String swid, @Param("score") Float score);
 
     @Update("UPDATE swork SET scontent = #{scontent} WHERE swid = #{swid}")

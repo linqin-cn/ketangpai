@@ -15,7 +15,9 @@ public interface StudyCourseMapper extends BaseMapper<StudyCourse> {
     @Select("SELECT * FROM sc WHERE cid = #{cid} AND sid = #{sid}")
     StudyCourse findByCidAndSid(@Param("cid") String cid, @Param("sid") String sid);
 
-    @Select("SELECT * FROM sc WHERE sid = #{sid} AND sarchive = 1")
+    @Select("SELECT course.cid, sc.scid, course.cname, course.invite, course.cdate, course.archive AS courseArchive, course.tid, teacher.tname, teacher.tphone " +
+            "FROM sc LEFT JOIN course ON sc.cid = course.cid LEFT JOIN teacher ON course.tid = teacher.tid " +
+            "WHERE sc.sid = #{sid} AND (sc.sarchive = 1 OR course.archive = 1) ORDER BY sc.sort")
     List<Map<String, Object>> selectArchiveCourse(@Param("sid") String sid);
 
     @Select("SELECT COUNT(*) FROM sc WHERE sid = #{sid}")

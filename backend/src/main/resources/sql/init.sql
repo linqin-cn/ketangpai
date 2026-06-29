@@ -110,3 +110,28 @@ CREATE TABLE IF NOT EXISTS message (
     mpublish DATE NOT NULL,
     FOREIGN KEY (cid) REFERENCES course(cid)
 );
+
+-- 话题表
+CREATE TABLE IF NOT EXISTS topic (
+    topic_id VARCHAR(20) PRIMARY KEY,
+    cid VARCHAR(20) NOT NULL,
+    user_id VARCHAR(20) NOT NULL,
+    user_name VARCHAR(50) NOT NULL,
+    identify VARCHAR(20) NOT NULL,
+    title VARCHAR(100) NOT NULL,
+    content TEXT,
+    create_time VARCHAR(30) NOT NULL,
+    FOREIGN KEY (cid) REFERENCES course(cid)
+);
+
+-- 话题回复表
+CREATE TABLE IF NOT EXISTS topic_reply (
+    reply_id VARCHAR(20) PRIMARY KEY,
+    topic_id VARCHAR(20) NOT NULL,
+    user_id VARCHAR(20) NOT NULL,
+    user_name VARCHAR(50) NOT NULL,
+    identify VARCHAR(20) NOT NULL,
+    content TEXT,
+    create_time VARCHAR(30) NOT NULL,
+    FOREIGN KEY (topic_id) REFERENCES topic(topic_id)
+);

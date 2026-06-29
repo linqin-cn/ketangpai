@@ -99,4 +99,18 @@ public class StudyController {
         if (student == null) return new ArrayList<>();
         return studyCourseMapper.selectArchiveCourse(student.getSid());
     }
+
+    @PostMapping("/updateSort")
+    public String updateSort(@RequestBody Map<String, Object> info) {
+        Object idsObject = info.get("scids");
+        if (!(idsObject instanceof List<?> ids)) return "failed";
+        for (int i = 0; i < ids.size(); i++) {
+            StudyCourse sc = studyCourseMapper.selectById((Serializable) String.valueOf(ids.get(i)));
+            if (sc != null) {
+                sc.setSort(i);
+                studyCourseMapper.updateById(sc);
+            }
+        }
+        return "success";
+    }
 }

@@ -12,6 +12,11 @@ import java.util.Map;
 @Mapper
 public interface MessageMapper extends BaseMapper<Message> {
 
-    @Select("SELECT * FROM message WHERE cid = #{cid} ORDER BY mpublish DESC")
+    @Select("SELECT * FROM message WHERE cid = #{cid} AND mcontent NOT LIKE '[TO:%' ORDER BY mpublish DESC")
     List<Map<String, Object>> getMessageList(@Param("cid") String cid);
+
+    @Select("SELECT * FROM message WHERE cid = #{cid} " +
+            "AND (mcontent NOT LIKE '[TO:%' OR mcontent LIKE CONCAT('[TO:', #{sid}, ']%')) " +
+            "ORDER BY mpublish DESC")
+    List<Map<String, Object>> getMessageListForStudent(@Param("cid") String cid, @Param("sid") String sid);
 }

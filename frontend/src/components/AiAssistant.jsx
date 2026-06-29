@@ -69,8 +69,8 @@ const AiAssistant = () => {
     }
   };
 
-  const handleKeyDown = (event) => {
-    if (event.key === 'Enter' && !event.shiftKey) {
+  const handlePressEnter = (event) => {
+    if (!event.shiftKey) {
       event.preventDefault();
       sendMessage();
     }
@@ -88,14 +88,12 @@ const AiAssistant = () => {
                 <div className="ai-assistant-status">在线问答</div>
               </div>
             </div>
-            <Tooltip title="关闭">
-              <Button
-                type="text"
-                shape="circle"
-                icon={<CloseOutlined />}
-                onClick={() => setOpen(false)}
-              />
-            </Tooltip>
+            <Button
+              type="text"
+              shape="circle"
+              icon={<CloseOutlined />}
+              onClick={() => setOpen(false)}
+            />
           </header>
 
           <div className="ai-assistant-messages">
@@ -116,7 +114,7 @@ const AiAssistant = () => {
             <TextArea
               value={inputValue}
               onChange={(event) => setInputValue(event.target.value)}
-              onKeyDown={handleKeyDown}
+              onPressEnter={handlePressEnter}
               placeholder="输入问题，按 Enter 发送"
               autoSize={{ minRows: 1, maxRows: 4 }}
               disabled={loading}

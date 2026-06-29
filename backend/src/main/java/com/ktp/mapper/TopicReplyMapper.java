@@ -10,6 +10,7 @@ import java.util.Map;
 
 @Mapper
 public interface TopicReplyMapper extends BaseMapper<TopicReply> {
-    @Select("SELECT * FROM topic_reply WHERE topic_id = #{topicId} ORDER BY create_time ASC")
+    @Select("SELECT reply_id AS replyId, topic_id AS topicId, user_id AS userId, user_name AS userName, identify, content, create_time AS createTime " +
+            "FROM topic_reply WHERE topic_id = #{topicId} ORDER BY create_time ASC")
     List<Map<String, Object>> getReplyList(@Param("topicId") String topicId);
 }

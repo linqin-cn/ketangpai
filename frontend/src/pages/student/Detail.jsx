@@ -1,6 +1,6 @@
-﻿import React, { useState, useEffect } from 'react';
-import { Button, Card, Col, Row, Tabs, List, Modal, Input, Upload, message, Tag, Empty, Typography } from 'antd';
-import { ArrowLeftOutlined, FileTextOutlined, NotificationOutlined, UploadOutlined, PlusOutlined, PaperClipOutlined } from '@ant-design/icons';
+import React, { useState, useEffect } from 'react';
+import { Button, Card, Tabs, List, Modal, Input, Upload, message, Tag, Empty, Typography, Checkbox, Dropdown } from 'antd';
+import { ArrowLeftOutlined, FileTextOutlined, NotificationOutlined, UploadOutlined, PlusOutlined, PaperClipOutlined, MessageOutlined, MoreOutlined } from '@ant-design/icons';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { isLoggedIn, getUser } from '../../utils/auth';
 import api from '../../api';
@@ -14,31 +14,40 @@ const StudentDetail = () => {
   const [courseInfo, setCourseInfo] = useState({});
   const [works, setWorks] = useState([]);
   const [messages, setMessages] = useState([]);
+  const [topics, setTopics] = useState([]);
+  const [discussionDisabled, setDiscussionDisabled] = useState(false);
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [currentWork, setCurrentWork] = useState(null);
   const [submitContent, setSubmitContent] = useState('');
+  const [submitFiles, setSubmitFiles] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [showTopicModal, setShowTopicModal] = useState(false);
+  const [editingTopic, setEditingTopic] = useState(null);
+  const [topicForm, setTopicForm] = useState({ title: '', content: '' });
+  const [showTopicDetailModal, setShowTopicDetailModal] = useState(false);
+  const [topicDetail, setTopicDetail] = useState(null);
+  const [replyContent, setReplyContent] = useState('');
+  const [anonymousReply, setAnonymousReply] = useState(false);
 
   useEffect(() => {
     if (!isLoggedIn() || getUser().identify !== 'student') {
       navigate('/student/login');
       return;
     }
-    if (cid) {
-      loadCourseInfo();
-      loadWorks();
-      loadMessages();
-    }
+    if (cid) loadAll();
     const handleAiActionCompleted = () => {
-      if (cid) {
-        loadCourseInfo();
-        loadWorks();
-        loadMessages();
-      }
+      if (cid) loadAll();
     };
     window.addEventListener('ktp:ai-action-completed', handleAiActionCompleted);
     return () => window.removeEventListener('ktp:ai-action-completed', handleAiActionCompleted);
   }, [cid]);
+
+  const loadAll = () => {
+    loadCourseInfo();
+    loadWorks();
+    loadMessages();
+    loadTopics();
+  };
 
   const loadCourseInfo = async () => {
     try {
@@ -58,13 +67,32 @@ const StudentDetail = () => {
 
   const loadMessages = async () => {
     try {
-      const res = await api.post('/message/getMessageListForStudent', { cid });
+      const infoRes = await api.post('/student/getInfo', { phone: getUser().id });
+      const res = await api.post('/message/getMessageListForStudent', { cid, sid: infoRes.data.sid });
       setMessages(res.data || []);
     } catch (err) { console.error(err); }
   };
 
+  const loadTopics = async () => {
+    try {
+      const res = await api.post('/topic/list', { cid });
+      if (res.data.code === 200) {
+        setTopics(res.data.data?.topics || []);
+        setDiscussionDisabled(Boolean(res.data.data?.discussionDisabled));
+      }
+    } catch (err) { console.error(err); }
+  };
+
+  const getStudentTopicUser = async () => {
+    const res = await api.post('/student/getInfo', { phone: getUser().id });
+    return { userId: res.data.sid, userName: res.data.sname || '学生', identify: 'student' };
+  };
+
+  const displayName = (item) => item?.userName || item?.user_name || (item?.identify === 'teacher' ? '教师' : '学生');
+  const displayTime = (item) => item?.createTime || item?.create_time || '';
+
   const handleSubmitWork = async () => {
-    if (!submitContent && !currentWork?._file) {
+    if (!submitContent.trim() && submitFiles.length === 0) {
       message.warning('请输入提交内容或上传文件');
       return;
     }
@@ -72,15 +100,18 @@ const StudentDetail = () => {
     try {
       const infoRes = await api.post('/student/getInfo', { phone: getUser().id });
       const sid = infoRes.data.sid;
+      const fileContent = submitFiles.map((file) => `[附件]${file.name}|${file.url}`).join('\n');
+      const scontent = [submitContent.trim(), fileContent].filter(Boolean).join('\n');
       await api.post('/swork/insert', {
         twid: currentWork.twid,
-        sid: sid,
-        scontent: submitContent || currentWork._fileUrl || '',
+        sid,
+        scontent,
         spublish: dayjs().format('YYYY-MM-DD'),
       });
       message.success('作业提交成功');
       setShowSubmitModal(false);
       setSubmitContent('');
+      setSubmitFiles([]);
       loadWorks();
     } catch (err) {
       message.error('提交失败');
@@ -99,7 +130,10 @@ const StudentDetail = () => {
       });
       if (res.data.msg === 'success') {
         message.success('文件上传成功');
-        setCurrentWork({ ...currentWork, _fileUrl: res.data.filepath, _fileName: res.data.filename });
+        setSubmitFiles((current) => [
+          ...current,
+          { uid: options.file.uid, name: res.data.filename, url: res.data.filepath },
+        ]);
         options.onSuccess(res.data);
       }
     } catch (err) {
@@ -108,9 +142,84 @@ const StudentDetail = () => {
     }
   };
 
+  const openTopicModal = (topic = null) => {
+    if (discussionDisabled && !topic) {
+      message.warning('教师已禁止学生话题讨论');
+      return;
+    }
+    setEditingTopic(topic);
+    setTopicForm({ title: topic?.title || '', content: topic?.content?.replace(/^\[PIN\]/, '') || '' });
+    setShowTopicModal(true);
+  };
+
+  const handleSaveTopic = async () => {
+    if (!topicForm.title.trim()) {
+      message.warning('请输入话题标题');
+      return;
+    }
+    const user = await getStudentTopicUser();
+    const url = editingTopic ? '/topic/update' : '/topic/add';
+    const payload = editingTopic ? { topicId: editingTopic.topicId, ...topicForm, ...user } : { cid, ...topicForm, ...user };
+    const res = await api.post(url, payload);
+    if (res.data.code === 200) {
+      message.success(editingTopic ? '话题已更新' : '话题已发布');
+      setShowTopicModal(false);
+      loadTopics();
+    } else {
+      message.error(res.data.msg || '操作失败');
+    }
+  };
+
+  const openTopicDetail = async (topic) => {
+    const res = await api.post('/topic/detail', { topicId: topic.topicId });
+    if (res.data.code === 200) {
+      setTopicDetail(res.data.data);
+      setShowTopicDetailModal(true);
+    }
+  };
+
+  const handleReplyTopic = async () => {
+    if (discussionDisabled) {
+      message.warning('教师已禁止学生话题讨论');
+      return;
+    }
+    if (!replyContent.trim() || !topicDetail?.topic) return;
+    const user = await getStudentTopicUser();
+    const res = await api.post('/topic/reply', {
+      topicId: topicDetail.topic.topicId,
+      content: replyContent.trim(),
+      anonymous: anonymousReply,
+      ...user,
+    });
+    if (res.data.code === 200) {
+      setReplyContent('');
+      setAnonymousReply(false);
+      openTopicDetail(topicDetail.topic);
+      loadTopics();
+    } else {
+      message.error(res.data.msg || '回复失败');
+    }
+  };
+
+  const handleDeleteTopic = async (topic) => {
+    const user = await getStudentTopicUser();
+    const res = await api.post('/topic/delete', { topicId: topic.topicId, ...user });
+    if (res.data.code === 200) {
+      message.success('话题已删除');
+      loadTopics();
+    } else {
+      message.error(res.data.msg || '删除失败');
+    }
+  };
+
+  const canManageTopic = async (topic) => {
+    const user = await getStudentTopicUser();
+    return topic.userId === user.userId && topic.identify === 'student';
+  };
+
   return (
     <div style={{ minHeight: '100vh', background: '#f0f2f5' }}>
-      <div style={{ 
+      <div style={{
         background: '#fff', padding: '0 24px', boxShadow: '0 1px 4px rgba(0,0,0,0.08)',
         display: 'flex', alignItems: 'center', gap: '16px', height: '64px', position: 'sticky', top: 0, zIndex: 100
       }}>
@@ -136,6 +245,7 @@ const StudentDetail = () => {
           <Tabs defaultActiveKey="work" onChange={(key) => {
             if (key === 'message') loadMessages();
             if (key === 'work') loadWorks();
+            if (key === 'topic') loadTopics();
           }}>
             <Tabs.TabPane tab={<span><FileTextOutlined /> 作业</span>} key="work">
               {works.length === 0 ? (
@@ -199,6 +309,41 @@ const StudentDetail = () => {
                 />
               )}
             </Tabs.TabPane>
+
+            <Tabs.TabPane tab={<span><MessageOutlined /> 话题</span>} key="topic">
+              <div style={{ marginBottom: 16 }}>
+                <Button type="primary" icon={<PlusOutlined />} disabled={discussionDisabled} onClick={() => openTopicModal()}>
+                  发起新话题
+                </Button>
+                {discussionDisabled && <Tag color="orange" style={{ marginLeft: 12 }}>教师已禁止学生话题讨论</Tag>}
+              </div>
+              {topics.length === 0 ? <Empty description="暂无话题" /> : (
+                <List dataSource={topics} renderItem={(topic) => {
+                  const pinned = topic.content?.startsWith('[PIN]');
+                  const menuItems = topic.identify === 'student' ? [
+                    { key: 'edit', label: '编辑' },
+                    { key: 'delete', label: '删除', danger: true },
+                  ] : [];
+                  return (
+                    <List.Item actions={menuItems.length > 0 ? [
+                      <Dropdown menu={{ items: menuItems, onClick: async ({ key }) => {
+                        if (!(await canManageTopic(topic))) { message.error('只能操作自己发起的话题'); return; }
+                        if (key === 'edit') openTopicModal(topic);
+                        if (key === 'delete') handleDeleteTopic(topic);
+                      } }}><Button type="text" icon={<MoreOutlined />} /></Dropdown>
+                    ] : []}>
+                      <List.Item.Meta
+                        title={<span>{pinned && <Tag color="blue">置顶</Tag>}{topic.title}</span>}
+                        description={<div onClick={() => openTopicDetail(topic)} style={{ cursor: 'pointer' }}>
+                          <div>{topic.content?.replace(/^\[PIN\]/, '')}</div>
+                          <div style={{ color: '#999', fontSize: 12, marginTop: 4 }}>{topic.identify === 'teacher' ? '教师' : '学生'}：{displayName(topic)} · {displayTime(topic)}</div>
+                        </div>}
+                      />
+                    </List.Item>
+                  );
+                }} />
+              )}
+            </Tabs.TabPane>
           </Tabs>
         </Card>
       </div>
@@ -207,7 +352,7 @@ const StudentDetail = () => {
         title="提交作业"
         open={showSubmitModal}
         onOk={handleSubmitWork}
-        onCancel={() => { setShowSubmitModal(false); setSubmitContent(''); }}
+        onCancel={() => { setShowSubmitModal(false); setSubmitContent(''); setSubmitFiles([]); }}
         confirmLoading={loading}
         width={600}
       >
@@ -215,16 +360,53 @@ const StudentDetail = () => {
           <div style={{ marginBottom: '12px' }}>
             <strong>作业:</strong> {currentWork?.wtitle}
           </div>
-          <Input.TextArea rows={4} placeholder="输入作业内容" value={submitContent} 
+          <Input.TextArea rows={4} placeholder="输入作业内容" value={submitContent}
             onChange={e => setSubmitContent(e.target.value)} style={{ marginBottom: '12px' }} />
           <div style={{ marginBottom: '8px' }}>或上传附件:</div>
-          <Upload customRequest={handleUpload} maxCount={3}>
+          <Upload
+            customRequest={handleUpload}
+            maxCount={3}
+            onRemove={(file) => setSubmitFiles((current) => current.filter((item) => item.uid !== file.uid))}
+          >
             <Button icon={<PaperClipOutlined />}>上传文件</Button>
           </Upload>
-          {currentWork?._fileName && (
-            <div style={{ marginTop: '8px', color: '#52c41a' }}>已上传: {currentWork._fileName}</div>
+          {submitFiles.length > 0 && (
+            <div style={{ marginTop: '8px', color: '#52c41a' }}>已上传: {submitFiles.map((file) => file.name).join('、')}</div>
           )}
         </div>
+      </Modal>
+
+      <Modal
+        title={editingTopic ? '编辑话题' : '发起新话题'}
+        open={showTopicModal}
+        onOk={handleSaveTopic}
+        onCancel={() => setShowTopicModal(false)}
+        width={640}
+      >
+        <Input placeholder="话题标题" value={topicForm.title} onChange={e => setTopicForm({ ...topicForm, title: e.target.value })} style={{ marginBottom: 12 }} />
+        <Input.TextArea rows={5} placeholder="话题内容" value={topicForm.content} onChange={e => setTopicForm({ ...topicForm, content: e.target.value })} />
+      </Modal>
+
+      <Modal
+        title={topicDetail?.topic?.title || '话题详情'}
+        open={showTopicDetailModal}
+        onCancel={() => setShowTopicDetailModal(false)}
+        footer={<Button type="primary" disabled={discussionDisabled} onClick={handleReplyTopic}>回复</Button>}
+        width={720}
+      >
+        <Typography.Paragraph>{topicDetail?.topic?.content?.replace(/^\[PIN\]/, '')}</Typography.Paragraph>
+        <List
+          header="回复"
+          dataSource={topicDetail?.replyList || []}
+          locale={{ emptyText: '暂无回复' }}
+          renderItem={(reply) => (
+            <List.Item>
+              <List.Item.Meta title={`${displayName(reply)} · ${displayTime(reply)}`} description={reply.content} />
+            </List.Item>
+          )}
+        />
+        <Input.TextArea rows={3} placeholder="写下回复" value={replyContent} disabled={discussionDisabled} onChange={e => setReplyContent(e.target.value)} style={{ marginTop: 12 }} />
+        <Checkbox checked={anonymousReply} disabled={discussionDisabled} onChange={e => setAnonymousReply(e.target.checked)} style={{ marginTop: 8 }}>匿名回复</Checkbox>
       </Modal>
     </div>
   );

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Button, Card, Col, Row, Tabs, List, Modal, Input, DatePicker, message, Select, Tag, Collapse, Typography, Empty, Tooltip, Popconfirm } from 'antd';
-import { ArrowLeftOutlined, EditOutlined, DeleteOutlined, PlusOutlined, FileTextOutlined, NotificationOutlined, TeamOutlined } from '@ant-design/icons';
+import { Button, Card, Col, Row, Tabs, List, Modal, Input, DatePicker, message, Select, Tag, Collapse, Typography, Empty, Tooltip, Popconfirm, Switch, Checkbox, Dropdown } from 'antd';
+import { ArrowLeftOutlined, DeleteOutlined, PlusOutlined, FileTextOutlined, NotificationOutlined, TeamOutlined, MessageOutlined, MoreOutlined } from '@ant-design/icons';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { isLoggedIn, getUser } from '../../utils/auth';
 import api from '../../api';
@@ -15,6 +15,8 @@ const TeacherDetail = () => {
   const [works, setWorks] = useState([]);
   const [answers, setAnswers] = useState([]);
   const [messages, setMessages] = useState([]);
+  const [topics, setTopics] = useState([]);
+  const [discussionDisabled, setDiscussionDisabled] = useState(false);
   const [wName, setWName] = useState([]);
   const [selectedWork, setSelectedWork] = useState('');
   const [answerFilter, setAnswerFilter] = useState('0');
@@ -30,6 +32,34 @@ const TeacherDetail = () => {
   const [currentAnswer, setCurrentAnswer] = useState(null);
   const [correction, setCorrection] = useState('');
   const [score, setScore] = useState('');
+  const [showTopicModal, setShowTopicModal] = useState(false);
+  const [editingTopic, setEditingTopic] = useState(null);
+  const [topicForm, setTopicForm] = useState({ title: '', content: '' });
+  const [showTopicDetailModal, setShowTopicDetailModal] = useState(false);
+  const [topicDetail, setTopicDetail] = useState(null);
+  const [replyContent, setReplyContent] = useState('');
+  const [anonymousReply, setAnonymousReply] = useState(false);
+
+  const renderSubmissionContent = (content) => {
+    if (!content) return '无';
+    const lines = String(content).split('\n').filter(Boolean);
+    return lines.map((line, index) => {
+      if (line.startsWith('[附件]')) {
+        const [name, url] = line.replace('[附件]', '').split('|');
+        if (url) {
+          return (
+            <div key={`${url}-${index}`}>
+              <a href={`http://localhost:8080${url}`} target="_blank" rel="noreferrer">{name || '附件'}</a>
+            </div>
+          );
+        }
+      }
+      return <div key={`${line}-${index}`}>{line}</div>;
+    });
+  };
+
+  const displayName = (item) => item?.userName || item?.user_name || (item?.identify === 'teacher' ? '教师' : '学生');
+  const displayTime = (item) => item?.createTime || item?.create_time || '';
 
   useEffect(() => {
     if (!isLoggedIn() || getUser().identify !== 'teacher') {
@@ -48,6 +78,7 @@ const TeacherDetail = () => {
     loadCourseInfo();
     loadWorks();
     loadMessages();
+    loadTopics();
   };
 
   const loadCourseInfo = async () => {
@@ -68,6 +99,16 @@ const TeacherDetail = () => {
     try {
       const res = await api.post('/message/getMessageListForTeacher', { cid });
       setMessages(res.data || []);
+    } catch (err) { console.error(err); }
+  };
+
+  const loadTopics = async () => {
+    try {
+      const res = await api.post('/topic/list', { cid });
+      if (res.data.code === 200) {
+        setTopics(res.data.data?.topics || []);
+        setDiscussionDisabled(Boolean(res.data.data?.discussionDisabled));
+      }
     } catch (err) { console.error(err); }
   };
 
@@ -145,9 +186,14 @@ const TeacherDetail = () => {
 
   const handleCorrection = async () => {
     if (!currentAnswer) return;
+    const scoreText = String(score).trim();
+    if (scoreText !== '' && Number.isNaN(Number(scoreText))) {
+      message.warning('评分必须是数字');
+      return;
+    }
     try {
-      if (score !== '') {
-        await api.post('/swork/updateScore', { id: currentAnswer.swid, score });
+      if (scoreText !== '') {
+        await api.post('/swork/updateScore', { id: currentAnswer.swid, score: Number(scoreText) });
       }
       if (correction !== '') {
         await api.post('/swork/updateCorrection', { id: currentAnswer.swid, correction });
@@ -158,6 +204,103 @@ const TeacherDetail = () => {
     } catch (err) {
       message.error('批改失败');
     }
+  };
+
+  const handleRemindSubmit = async (student) => {
+    if (!selectedWork || !student?.sid) return;
+    try {
+      const res = await api.post('/message/remindHomework', { twid: selectedWork, sid: student.sid });
+      if (res.data.msg === 'success') {
+        message.success('催交通知已发送');
+      } else {
+        message.error('催交失败');
+      }
+    } catch (err) {
+      message.error('催交失败');
+    }
+  };
+
+  const getTeacherTopicUser = async () => {
+    const res = await api.post('/teacher/getInfo', { phone: getUser().id });
+    return { userId: res.data.tid, userName: res.data.tname || '教师', identify: 'teacher' };
+  };
+
+  const openTopicModal = (topic = null) => {
+    setEditingTopic(topic);
+    setTopicForm({
+      title: topic?.title || '',
+      content: topic?.content?.replace(/^\[PIN\]/, '') || '',
+    });
+    setShowTopicModal(true);
+  };
+
+  const handleSaveTopic = async () => {
+    if (!topicForm.title.trim()) { message.warning('请输入话题标题'); return; }
+    const user = await getTeacherTopicUser();
+    const url = editingTopic ? '/topic/update' : '/topic/add';
+    const payload = editingTopic
+      ? { topicId: editingTopic.topicId, ...topicForm, ...user }
+      : { cid, ...topicForm, ...user };
+    const res = await api.post(url, payload);
+    if (res.data.code === 200) {
+      message.success(editingTopic ? '话题已更新' : '话题已发布');
+      setShowTopicModal(false);
+      loadTopics();
+    } else {
+      message.error(res.data.msg || '操作失败');
+    }
+  };
+
+  const openTopicDetail = async (topic) => {
+    const res = await api.post('/topic/detail', { topicId: topic.topicId });
+    if (res.data.code === 200) {
+      setTopicDetail(res.data.data);
+      setShowTopicDetailModal(true);
+    }
+  };
+
+  const handleReplyTopic = async () => {
+    if (!replyContent.trim() || !topicDetail?.topic) return;
+    const user = await getTeacherTopicUser();
+    const res = await api.post('/topic/reply', { topicId: topicDetail.topic.topicId, content: replyContent.trim(), anonymous: anonymousReply, ...user });
+    if (res.data.code === 200) {
+      setReplyContent('');
+      setAnonymousReply(false);
+      openTopicDetail(topicDetail.topic);
+      loadTopics();
+    } else {
+      message.error(res.data.msg || '回复失败');
+    }
+  };
+
+  const handleDeleteTopic = (topic) => {
+    Modal.confirm({
+      title: '删除话题',
+      content: `确定删除“${topic.title}”吗？`,
+      okText: '删除',
+      okButtonProps: { danger: true },
+      cancelText: '取消',
+      onOk: async () => {
+        const user = await getTeacherTopicUser();
+        const res = await api.post('/topic/delete', { topicId: topic.topicId, ...user });
+        if (res.data.code === 200) { message.success('话题已删除'); loadTopics(); }
+        else message.error(res.data.msg || '删除失败');
+      },
+    });
+  };
+
+  const handlePinTopic = async (topic, pinned) => {
+    const user = await getTeacherTopicUser();
+    const res = await api.post('/topic/pin', { topicId: topic.topicId, pinned: String(pinned), ...user });
+    if (res.data.code === 200) loadTopics();
+    else message.error(res.data.msg || '操作失败');
+  };
+
+  const handleDiscussionToggle = async (checked) => {
+    const user = await getTeacherTopicUser();
+    const res = await api.post('/topic/discussion', { cid, disabled: String(checked), ...user });
+    if (res.data.code === 200) { setDiscussionDisabled(checked); message.success(checked ? '已禁止学生话题讨论' : '已允许学生话题讨论'); }
+    else message.error(res.data.msg || '设置失败');
   };
 
   const [loading, setLoading] = useState(false);
@@ -198,6 +341,7 @@ const TeacherDetail = () => {
             if (key === 'message') loadMessages();
             if (key === 'work') loadWorks();
             if (key === 'grade') loadNameList();
+            if (key === 'topic') loadTopics();
           }}>
             <Tabs.TabPane tab={<span><FileTextOutlined /> 作业</span>} key="work">
               <div style={{ marginBottom: '16px', display: 'flex', gap: '12px' }}>
@@ -290,12 +434,18 @@ const TeacherDetail = () => {
                                 setShowCorrectionModal(true);
                               }}>批改</Button>
                             )}
+                            {!item.swid && (
+                              <Button size="small" onClick={(e) => {
+                                e.stopPropagation();
+                                handleRemindSubmit(item);
+                              }}>催交</Button>
+                            )}
                           </Col>
                         </Row>
                       }
                     >
                       <div>
-                        <p><strong>提交内容:</strong> {item.scontent || '无'}</p>
+                        <div><strong>提交内容:</strong> {renderSubmissionContent(item.scontent)}</div>
                         {item.correction && <p><strong>批改意见:</strong> {item.correction}</p>}
                       </div>
                     </Collapse.Panel>
@@ -330,6 +480,39 @@ const TeacherDetail = () => {
                     </List.Item>
                   )}
                 />
+              )}
+            </Tabs.TabPane>
+
+            <Tabs.TabPane tab={<span><MessageOutlined /> 话题</span>} key="topic">
+              <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Button type="primary" icon={<PlusOutlined />} onClick={() => openTopicModal()}>发起新话题</Button>
+                <span><Switch checked={discussionDisabled} onChange={handleDiscussionToggle} /> 禁止学生话题讨论</span>
+              </div>
+              {topics.length === 0 ? <Empty description="暂无话题" /> : (
+                <List dataSource={topics} renderItem={(topic) => {
+                  const pinned = topic.content?.startsWith('[PIN]');
+                  return (
+                    <List.Item actions={[
+                      <Dropdown menu={{ items: [
+                        { key: 'pin', label: pinned ? '取消置顶' : '置顶' },
+                        { key: 'edit', label: '编辑' },
+                        { key: 'delete', label: '删除', danger: true },
+                      ], onClick: ({ key }) => {
+                        if (key === 'pin') handlePinTopic(topic, !pinned);
+                        if (key === 'edit') openTopicModal(topic);
+                        if (key === 'delete') handleDeleteTopic(topic);
+                      } }}><Button type="text" icon={<MoreOutlined />} /></Dropdown>
+                    ]}>
+                      <List.Item.Meta
+                        title={<span>{pinned && <Tag color="blue">置顶</Tag>}{topic.title}</span>}
+                        description={<div onClick={() => openTopicDetail(topic)} style={{ cursor: 'pointer' }}>
+                          <div>{topic.content?.replace(/^\[PIN\]/, '')}</div>
+                          <div style={{ color: '#999', fontSize: 12, marginTop: 4 }}>{topic.identify === 'teacher' ? '教师' : '学生'}：{displayName(topic)} · {displayTime(topic)}</div>
+                        </div>}
+                      />
+                    </List.Item>
+                  );
+                }} />
               )}
             </Tabs.TabPane>
           </Tabs>
@@ -393,12 +576,45 @@ const TeacherDetail = () => {
             <strong>学生:</strong> {currentAnswer?.sname} ({currentAnswer?.snum})
           </div>
           <div style={{ marginBottom: '12px' }}>
-            <strong>提交内容:</strong> {currentAnswer?.scontent || '无'}
+            <strong>提交内容:</strong> {renderSubmissionContent(currentAnswer?.scontent)}
           </div>
-          <Input placeholder="评分" value={score} onChange={e => setScore(e.target.value)} style={{ marginBottom: '12px' }} />
+          <Input type="number" placeholder="评分" value={score} onChange={e => setScore(e.target.value)} style={{ marginBottom: '12px' }} />
           <Input.TextArea rows={4} placeholder="批改意见" value={correction} 
             onChange={e => setCorrection(e.target.value)} />
         </div>
+      </Modal>
+
+      <Modal
+        title={editingTopic ? '编辑话题' : '发起新话题'}
+        open={showTopicModal}
+        onOk={handleSaveTopic}
+        onCancel={() => setShowTopicModal(false)}
+        width={640}
+      >
+        <Input placeholder="话题标题" value={topicForm.title} onChange={e => setTopicForm({ ...topicForm, title: e.target.value })} style={{ marginBottom: 12 }} />
+        <Input.TextArea rows={5} placeholder="话题内容" value={topicForm.content} onChange={e => setTopicForm({ ...topicForm, content: e.target.value })} />
+      </Modal>
+
+      <Modal
+        title={topicDetail?.topic?.title || '话题详情'}
+        open={showTopicDetailModal}
+        onCancel={() => setShowTopicDetailModal(false)}
+        footer={<Button type="primary" onClick={handleReplyTopic}>回复</Button>}
+        width={720}
+      >
+        <Typography.Paragraph>{topicDetail?.topic?.content?.replace(/^\[PIN\]/, '')}</Typography.Paragraph>
+        <List
+          header="回复"
+          dataSource={topicDetail?.replyList || []}
+          locale={{ emptyText: '暂无回复' }}
+          renderItem={(reply) => (
+            <List.Item>
+              <List.Item.Meta title={`${displayName(reply)} · ${displayTime(reply)}`} description={reply.content} />
+            </List.Item>
+          )}
+        />
+        <Input.TextArea rows={3} placeholder="写下回复" value={replyContent} onChange={e => setReplyContent(e.target.value)} style={{ marginTop: 12 }} />
+        <Checkbox checked={anonymousReply} onChange={e => setAnonymousReply(e.target.checked)} style={{ marginTop: 8 }}>匿名回复</Checkbox>
       </Modal>
     </div>
   );
