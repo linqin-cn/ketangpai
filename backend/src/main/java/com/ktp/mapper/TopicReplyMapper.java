@@ -1,0 +1,15 @@
+package com.ktp.mapper;
+
+import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.ktp.entity.TopicReply;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+import java.util.List;
+import java.util.Map;
+
+@Mapper
+public interface TopicReplyMapper extends BaseMapper<TopicReply> {
+    @Select("SELECT * FROM topic_reply WHERE topic_id = #{topicId} ORDER BY create_time ASC")
+    List<Map<String, Object>> getReplyList(@Param("topicId") String topicId);
+}

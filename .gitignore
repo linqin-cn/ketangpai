@@ -1,0 +1,24 @@
+﻿# IDE
+.idea/
+.vscode/
+
+# Dependencies
+node_modules/
+frontend/node_modules/
+
+# Build
+target/
+frontend/dist/
+frontend/.vite/
+backend/target/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Python
+__pycache__/
+*.pyc
