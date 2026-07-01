@@ -1,4 +1,4 @@
-﻿* {
+* {
   margin: 0;
   padding: 0;
   box-sizing: border-box;
@@ -8,9 +8,70 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  background-color: #f5f5f5;
+  background-color: #f5f7fb;
+  color: #1f2f55;
 }
 
 #root {
   min-height: 100vh;
+}
+
+a {
+  color: inherit;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+}
+
+::selection {
+  background: rgba(47, 105, 255, 0.18);
+}
+
+.ant-btn {
+  font-weight: 600;
+}
+
+.ant-btn-primary {
+  border-color: #2f69ff;
+}
+
+.ant-btn-primary:hover,
+.ant-btn-primary:focus {
+  border-color: #4d84ff !important;
+  background: #4d84ff !important;
+}
+
+.ant-input-affix-wrapper,
+.ant-input,
+.ant-select-selector {
+  border-radius: 12px !important;
+}
+
+.ant-input-affix-wrapper:focus,
+.ant-input-affix-wrapper-focused,
+.ant-input:focus,
+.ant-input-focused,
+.ant-select-focused .ant-select-selector {
+  box-shadow: 0 0 0 3px rgba(47, 105, 255, 0.12) !important;
+}
+
+.ant-tabs-top > .ant-tabs-nav::before {
+  border-bottom-color: #edf2ff;
+}
+
+.ant-tabs .ant-tabs-tab {
+  font-size: 15px;
+  color: #7684a0;
+}
+
+.ant-tabs .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn {
+  color: #2f69ff;
+  font-weight: 600;
+}
+
+.ant-tabs .ant-tabs-ink-bar {
+  background: #2f69ff;
 }

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Button, Card, Col, Row, Tabs, List, Modal, Input, DatePicker, message, Select, Tag, Collapse, Typography, Empty, Tooltip, Popconfirm, Switch, Checkbox, Dropdown } from 'antd';
-import { ArrowLeftOutlined, DeleteOutlined, PlusOutlined, FileTextOutlined, NotificationOutlined, TeamOutlined, MessageOutlined, MoreOutlined } from '@ant-design/icons';
+import { Button, Card, Col, Row, Tabs, List, Modal, Input, DatePicker, message, Select, Tag, Collapse, Typography, Empty, Tooltip, Popconfirm, Switch, Checkbox, Dropdown, Upload, Space } from 'antd';
+import { ArrowLeftOutlined, DeleteOutlined, PlusOutlined, FileTextOutlined, NotificationOutlined, TeamOutlined, MessageOutlined, MoreOutlined, FolderOpenOutlined, LinkOutlined, DownloadOutlined, FolderAddOutlined, SwapOutlined, UploadOutlined } from '@ant-design/icons';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { isLoggedIn, getUser } from '../../utils/auth';
 import api from '../../api';
@@ -39,6 +39,48 @@ const TeacherDetail = () => {
   const [topicDetail, setTopicDetail] = useState(null);
   const [replyContent, setReplyContent] = useState('');
   const [anonymousReply, setAnonymousReply] = useState(false);
+  const [resources, setResources] = useState([]);
+  const [resourceFolder, setResourceFolder] = useState('__ALL__');
+  const [showUploadResourceModal, setShowUploadResourceModal] = useState(false);
+  const [showLinkResourceModal, setShowLinkResourceModal] = useState(false);
+  const [showFolderModal, setShowFolderModal] = useState(false);
+  const [showMoveResourceModal, setShowMoveResourceModal] = useState(false);
+  const [resourceUploadForm, setResourceUploadForm] = useState({ title: '', folder: '' });
+  const [linkForm, setLinkForm] = useState({ title: '', url: '', folder: '' });
+  const [newFolderName, setNewFolderName] = useState('');
+  const [pendingUploadResource, setPendingUploadResource] = useState(null);
+  const [resourceUploading, setResourceUploading] = useState(false);
+  const [resourceToMove, setResourceToMove] = useState(null);
+  const [moveTargetFolder, setMoveTargetFolder] = useState('');
+
+  const RESOURCE_FOLDER_SEPARATOR = '|||';
+
+  const parseResourceFilename = (rawFilename = '') => {
+    const index = rawFilename.indexOf(RESOURCE_FOLDER_SEPARATOR);
+    if (index === -1) return { folder: '', name: rawFilename };
+    return {
+      folder: rawFilename.slice(0, index),
+      name: rawFilename.slice(index + RESOURCE_FOLDER_SEPARATOR.length),
+    };
+  };
+
+  const buildResourceFilename = (name, folder = '') => folder ? `${folder}${RESOURCE_FOLDER_SEPARATOR}${name}` : name;
+
+  const normalizedResources = resources.map((item) => {
+    const { folder, name } = parseResourceFilename(item.filename || '');
+    return {
+      ...item,
+      type: Number(item.type || 0),
+      folder,
+      displayName: Number(item.type || 0) === 2 ? item.filename : name,
+    };
+  });
+
+  const folderList = Array.from(new Set(normalizedResources
+    .filter((item) => item.type === 2)
+    .map((item) => item.displayName)
+    .concat(normalizedResources.filter((item) => item.folder).map((item) => item.folder))))
+    .filter(Boolean);
 
   const renderSubmissionContent = (content) => {
     if (!content) return '无';
@@ -79,6 +121,7 @@ const TeacherDetail = () => {
     loadWorks();
     loadMessages();
     loadTopics();
+    loadResources();
   };
 
   const loadCourseInfo = async () => {
@@ -108,6 +151,17 @@ const TeacherDetail = () => {
       if (res.data.code === 200) {
         setTopics(res.data.data?.topics || []);
         setDiscussionDisabled(Boolean(res.data.data?.discussionDisabled));
+      }
+    } catch (err) { console.error(err); }
+  };
+
+  const loadResources = async () => {
+    try {
+      const res = await api.post('/courseFile/list', { cid });
+      if (res.data.code === 200) {
+        setResources(res.data.data || []);
+      } else {
+        setResources([]);
       }
     } catch (err) { console.error(err); }
   };
@@ -303,6 +357,164 @@ const TeacherDetail = () => {
     else message.error(res.data.msg || '设置失败');
   };
 
+  const handleResourceUpload = async (options) => {
+    const formData = new FormData();
+    formData.append('file', options.file);
+    formData.append('type', 'course-resource');
+    setResourceUploading(true);
+    try {
+      const res = await api.post('/upload/file', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      if (res.data.msg === 'success') {
+        const uploaded = { filename: res.data.filename, filepath: res.data.filepath };
+        setPendingUploadResource(uploaded);
+        setResourceUploadForm((current) => ({ ...current, title: current.title || uploaded.filename }));
+        message.success('附件上传成功');
+        options.onSuccess(res.data);
+      } else {
+        message.error('附件上传失败');
+        options.onError(new Error('upload failed'));
+      }
+    } catch (err) {
+      message.error('附件上传失败');
+      options.onError(err);
+    } finally {
+      setResourceUploading(false);
+    }
+  };
+
+  const handleAddAttachmentResource = async () => {
+    const title = resourceUploadForm.title.trim();
+    if (!pendingUploadResource) { message.warning('请先上传附件'); return; }
+    if (!title) { message.warning('请输入资料名称'); return; }
+    try {
+      const res = await api.post('/courseFile/add', {
+        cid,
+        tid: courseInfo.tid,
+        filename: buildResourceFilename(title, resourceUploadForm.folder),
+        filepath: pendingUploadResource.filepath,
+        type: 0,
+      });
+      if (res.data.code === 200) {
+        message.success('附件资料已添加');
+        setShowUploadResourceModal(false);
+        setPendingUploadResource(null);
+        setResourceUploadForm({ title: '', folder: '' });
+        loadResources();
+      } else {
+        message.error(res.data.msg || '添加失败');
+      }
+    } catch (err) {
+      message.error('添加失败');
+    }
+  };
+
+  const handleAddLinkResource = async () => {
+    const title = linkForm.title.trim();
+    const url = linkForm.url.trim();
+    if (!title || !url) { message.warning('请输入外链名称和链接地址'); return; }
+    try {
+      const res = await api.post('/courseFile/add', {
+        cid,
+        tid: courseInfo.tid,
+        filename: buildResourceFilename(title, linkForm.folder),
+        filepath: url,
+        type: 1,
+      });
+      if (res.data.code === 200) {
+        message.success('外链资源已添加');
+        setShowLinkResourceModal(false);
+        setLinkForm({ title: '', url: '', folder: '' });
+        loadResources();
+      } else {
+        message.error(res.data.msg || '添加失败');
+      }
+    } catch (err) {
+      message.error('添加失败');
+    }
+  };
+
+  const handleCreateFolder = async () => {
+    const folderName = newFolderName.trim();
+    if (!folderName) { message.warning('请输入文件夹名称'); return; }
+    try {
+      const res = await api.post('/courseFile/add', {
+        cid,
+        tid: courseInfo.tid,
+        filename: folderName,
+        filepath: '',
+        type: 2,
+      });
+      if (res.data.code === 200) {
+        message.success('文件夹已创建');
+        setShowFolderModal(false);
+        setNewFolderName('');
+        setResourceFolder(folderName);
+        loadResources();
+      } else {
+        message.error(res.data.msg || '创建失败');
+      }
+    } catch (err) {
+      message.error('创建失败');
+    }
+  };
+
+  const handleDeleteResource = async (resource) => {
+    try {
+      const res = await api.post('/courseFile/delete', { fid: resource.fid });
+      if (res.data.code === 200) {
+        message.success(resource.type === 2 ? '文件夹已删除' : '资料已删除');
+        loadResources();
+      } else {
+        message.error(res.data.msg || '删除失败');
+      }
+    } catch (err) {
+      message.error('删除失败');
+    }
+  };
+
+  const openMoveResourceModal = (resource) => {
+    setResourceToMove(resource);
+    setMoveTargetFolder(resource.folder || '');
+    setShowMoveResourceModal(true);
+  };
+
+  const handleMoveResource = async () => {
+    if (!resourceToMove) return;
+    try {
+      const res = await api.post('/courseFile/move', { fid: resourceToMove.fid, folder: moveTargetFolder });
+      if (res.data.code === 200) {
+        message.success('资料已移动');
+        setShowMoveResourceModal(false);
+        setResourceToMove(null);
+        setMoveTargetFolder('');
+        loadResources();
+      } else {
+        message.error(res.data.msg || '移动失败');
+      }
+    } catch (err) {
+      message.error('移动失败');
+    }
+  };
+
+  const handleDownloadResource = (resource) => {
+    if (resource.type === 1) {
+      window.open(resource.filepath, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    window.open(`http://localhost:8080${resource.filepath}`, '_blank', 'noopener,noreferrer');
+  };
+
+  const currentFolderResources = normalizedResources.filter((item) => {
+    if (item.type === 2) return false;
+    if (resourceFolder === '__ALL__') return true;
+    if (resourceFolder === '__ROOT__') return !item.folder;
+    return item.folder === resourceFolder;
+  });
+  const attachmentResources = currentFolderResources.filter((item) => item.type === 0);
+  const linkResources = currentFolderResources.filter((item) => item.type === 1);
+
   const [loading, setLoading] = useState(false);
 
   return (
@@ -341,6 +553,7 @@ const TeacherDetail = () => {
             if (key === 'message') loadMessages();
             if (key === 'work') loadWorks();
             if (key === 'grade') loadNameList();
+            if (key === 'resource') loadResources();
             if (key === 'topic') loadTopics();
           }}>
             <Tabs.TabPane tab={<span><FileTextOutlined /> 作业</span>} key="work">
@@ -483,6 +696,133 @@ const TeacherDetail = () => {
               )}
             </Tabs.TabPane>
 
+            <Tabs.TabPane tab={<span><FolderOpenOutlined /> 资料</span>} key="resource">
+              <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                <Select
+                  style={{ width: 220 }}
+                  value={resourceFolder}
+                  onChange={setResourceFolder}
+                  options={[
+                    { value: '__ALL__', label: '全部资料' },
+                    { value: '__ROOT__', label: '根目录' },
+                    ...folderList.map((folder) => ({ value: folder, label: folder })),
+                  ]}
+                />
+                <Space wrap>
+                  <Button icon={<UploadOutlined />} type="primary" onClick={() => setShowUploadResourceModal(true)}>上传附件</Button>
+                  <Button icon={<LinkOutlined />} onClick={() => setShowLinkResourceModal(true)}>添加外链</Button>
+                  <Button icon={<FolderAddOutlined />} onClick={() => setShowFolderModal(true)}>新建文件夹</Button>
+                </Space>
+              </div>
+
+              <div style={{ marginBottom: 16 }}>
+                <Typography.Text strong style={{ display: 'block', marginBottom: 10 }}>文件夹</Typography.Text>
+                {folderList.length === 0 ? (
+                  <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无文件夹" />
+                ) : (
+                  <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                    {folderList.map((folder) => {
+                      const folderRecord = normalizedResources.find((item) => item.type === 2 && item.displayName === folder);
+                      const folderCount = normalizedResources.filter((item) => item.type !== 2 && item.folder === folder).length;
+                      return (
+                        <Card
+                          key={folder}
+                          size="small"
+                          hoverable
+                          style={{
+                            width: 180,
+                            borderColor: resourceFolder === folder ? '#2f69ff' : '#f0f0f0',
+                          }}
+                          onClick={() => setResourceFolder(folder)}
+                          actions={[
+                            <Button type="link" size="small" onClick={(e) => { e.stopPropagation(); setResourceFolder(folder); }}>查看</Button>,
+                            <Popconfirm
+                              title="确定删除该文件夹？"
+                              description="仅空文件夹可以删除"
+                              onConfirm={(e) => { e?.stopPropagation?.(); if (folderRecord) handleDeleteResource(folderRecord); }}
+                            >
+                              <Button type="link" danger size="small" onClick={(e) => e.stopPropagation()}>删除</Button>
+                            </Popconfirm>,
+                          ]}
+                        >
+                          <Card.Meta
+                            avatar={<FolderOpenOutlined style={{ color: '#2f69ff', fontSize: 20 }} />}
+                            title={folder}
+                            description={`资料 ${folderCount} 项`}
+                          />
+                        </Card>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <Tabs defaultActiveKey="attachment">
+                <Tabs.TabPane tab="附件资源" key="attachment">
+                  {attachmentResources.length === 0 ? (
+                    <Empty description="当前目录暂无附件资源" />
+                  ) : (
+                    <List
+                      dataSource={attachmentResources}
+                      renderItem={(item) => (
+                        <List.Item
+                          actions={[
+                            <Button type="link" icon={<DownloadOutlined />} onClick={() => handleDownloadResource(item)}>下载</Button>,
+                            <Button type="link" icon={<SwapOutlined />} onClick={() => openMoveResourceModal(item)}>移动</Button>,
+                            <Popconfirm title="确定删除该附件资料？" onConfirm={() => handleDeleteResource(item)}>
+                              <Button type="link" danger icon={<DeleteOutlined />}>删除</Button>
+                            </Popconfirm>,
+                          ]}
+                        >
+                          <List.Item.Meta
+                            avatar={<FileTextOutlined style={{ fontSize: 24, color: '#2f69ff' }} />}
+                            title={item.displayName}
+                            description={
+                              <div>
+                                <div>所在目录：{item.folder || '根目录'}</div>
+                                <div style={{ color: '#999', fontSize: 12, marginTop: 4 }}>上传时间：{item.uploadTime}</div>
+                              </div>
+                            }
+                          />
+                        </List.Item>
+                      )}
+                    />
+                  )}
+                </Tabs.TabPane>
+                <Tabs.TabPane tab="外链资源" key="link">
+                  {linkResources.length === 0 ? (
+                    <Empty description="当前目录暂无外链资源" />
+                  ) : (
+                    <List
+                      dataSource={linkResources}
+                      renderItem={(item) => (
+                        <List.Item
+                          actions={[
+                            <Button type="link" icon={<DownloadOutlined />} onClick={() => handleDownloadResource(item)}>打开</Button>,
+                            <Button type="link" icon={<SwapOutlined />} onClick={() => openMoveResourceModal(item)}>移动</Button>,
+                            <Popconfirm title="确定删除该外链资源？" onConfirm={() => handleDeleteResource(item)}>
+                              <Button type="link" danger icon={<DeleteOutlined />}>删除</Button>
+                            </Popconfirm>,
+                          ]}
+                        >
+                          <List.Item.Meta
+                            avatar={<LinkOutlined style={{ fontSize: 24, color: '#52c41a' }} />}
+                            title={item.displayName}
+                            description={
+                              <div>
+                                <div style={{ wordBreak: 'break-all' }}>{item.filepath}</div>
+                                <div style={{ color: '#999', fontSize: 12, marginTop: 4 }}>所在目录：{item.folder || '根目录'} · 添加时间：{item.uploadTime}</div>
+                              </div>
+                            }
+                          />
+                        </List.Item>
+                      )}
+                    />
+                  )}
+                </Tabs.TabPane>
+              </Tabs>
+            </Tabs.TabPane>
+
             <Tabs.TabPane tab={<span><MessageOutlined /> 话题</span>} key="topic">
               <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <Button type="primary" icon={<PlusOutlined />} onClick={() => openTopicModal()}>发起新话题</Button>
@@ -582,6 +922,108 @@ const TeacherDetail = () => {
           <Input.TextArea rows={4} placeholder="批改意见" value={correction} 
             onChange={e => setCorrection(e.target.value)} />
         </div>
+      </Modal>
+
+      <Modal
+        title="上传附件资料"
+        open={showUploadResourceModal}
+        onOk={handleAddAttachmentResource}
+        onCancel={() => {
+          setShowUploadResourceModal(false);
+          setPendingUploadResource(null);
+          setResourceUploadForm({ title: '', folder: '' });
+        }}
+        confirmLoading={resourceUploading}
+      >
+        <Upload customRequest={handleResourceUpload} maxCount={1} showUploadList={Boolean(pendingUploadResource)}>
+          <Button icon={<UploadOutlined />} loading={resourceUploading}>选择本地文件</Button>
+        </Upload>
+        {pendingUploadResource && (
+          <div style={{ marginTop: 12, color: '#52c41a' }}>已上传：{pendingUploadResource.filename}</div>
+        )}
+        <Input
+          placeholder="资料名称"
+          value={resourceUploadForm.title}
+          onChange={(e) => setResourceUploadForm({ ...resourceUploadForm, title: e.target.value })}
+          style={{ marginTop: 16, marginBottom: 12 }}
+        />
+        <Select
+          style={{ width: '100%' }}
+          placeholder="选择文件夹（不选则放在根目录）"
+          value={resourceUploadForm.folder || undefined}
+          onChange={(value) => setResourceUploadForm({ ...resourceUploadForm, folder: value || '' })}
+          allowClear
+          options={folderList.map((folder) => ({ value: folder, label: folder }))}
+        />
+      </Modal>
+
+      <Modal
+        title="添加外链资源"
+        open={showLinkResourceModal}
+        onOk={handleAddLinkResource}
+        onCancel={() => {
+          setShowLinkResourceModal(false);
+          setLinkForm({ title: '', url: '', folder: '' });
+        }}
+      >
+        <Input
+          placeholder="外链名称"
+          value={linkForm.title}
+          onChange={(e) => setLinkForm({ ...linkForm, title: e.target.value })}
+          style={{ marginBottom: 12 }}
+        />
+        <Input
+          placeholder="https://example.com"
+          value={linkForm.url}
+          onChange={(e) => setLinkForm({ ...linkForm, url: e.target.value })}
+          style={{ marginBottom: 12 }}
+        />
+        <Select
+          style={{ width: '100%' }}
+          placeholder="选择文件夹（不选则放在根目录）"
+          value={linkForm.folder || undefined}
+          onChange={(value) => setLinkForm({ ...linkForm, folder: value || '' })}
+          allowClear
+          options={folderList.map((folder) => ({ value: folder, label: folder }))}
+        />
+      </Modal>
+
+      <Modal
+        title="新建文件夹"
+        open={showFolderModal}
+        onOk={handleCreateFolder}
+        onCancel={() => {
+          setShowFolderModal(false);
+          setNewFolderName('');
+        }}
+      >
+        <Input
+          placeholder="请输入文件夹名称"
+          value={newFolderName}
+          onChange={(e) => setNewFolderName(e.target.value)}
+        />
+      </Modal>
+
+      <Modal
+        title="移动资料"
+        open={showMoveResourceModal}
+        onOk={handleMoveResource}
+        onCancel={() => {
+          setShowMoveResourceModal(false);
+          setResourceToMove(null);
+          setMoveTargetFolder('');
+        }}
+      >
+        <div style={{ marginBottom: 12 }}>资料名称：{resourceToMove?.displayName}</div>
+        <Select
+          style={{ width: '100%' }}
+          value={moveTargetFolder}
+          onChange={setMoveTargetFolder}
+          options={[
+            { value: '', label: '根目录' },
+            ...folderList.map((folder) => ({ value: folder, label: folder })),
+          ]}
+        />
       </Modal>
 
       <Modal

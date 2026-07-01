@@ -101,6 +101,18 @@ CREATE TABLE IF NOT EXISTS attachment (
     FOREIGN KEY (twid) REFERENCES twork(twid)
 );
 
+-- 课程资料表
+CREATE TABLE IF NOT EXISTS course_file (
+    fid VARCHAR(20) PRIMARY KEY,
+    cid VARCHAR(20) NOT NULL,
+    tid VARCHAR(20),
+    filename VARCHAR(255) NOT NULL,
+    filepath VARCHAR(500),
+    upload_time VARCHAR(30) NOT NULL,
+    type INT DEFAULT 0 COMMENT '0:附件资源 1:外链资源 2:文件夹',
+    FOREIGN KEY (cid) REFERENCES course(cid)
+);
+
 -- 公告/消息表
 CREATE TABLE IF NOT EXISTS message (
     mid VARCHAR(20) PRIMARY KEY,

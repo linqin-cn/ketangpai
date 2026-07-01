@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Button, Card, Tabs, List, Modal, Input, Upload, message, Tag, Empty, Typography, Checkbox, Dropdown } from 'antd';
-import { ArrowLeftOutlined, FileTextOutlined, NotificationOutlined, UploadOutlined, PlusOutlined, PaperClipOutlined, MessageOutlined, MoreOutlined } from '@ant-design/icons';
+import { Button, Card, Tabs, List, Modal, Input, Upload, message, Tag, Empty, Typography, Checkbox, Dropdown, Select, Space } from 'antd';
+import { ArrowLeftOutlined, FileTextOutlined, NotificationOutlined, UploadOutlined, PlusOutlined, PaperClipOutlined, MessageOutlined, MoreOutlined, FolderOpenOutlined, LinkOutlined, DownloadOutlined } from '@ant-design/icons';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { isLoggedIn, getUser } from '../../utils/auth';
 import api from '../../api';
@@ -28,6 +28,35 @@ const StudentDetail = () => {
   const [topicDetail, setTopicDetail] = useState(null);
   const [replyContent, setReplyContent] = useState('');
   const [anonymousReply, setAnonymousReply] = useState(false);
+  const [resources, setResources] = useState([]);
+  const [resourceFolder, setResourceFolder] = useState('__ALL__');
+
+  const RESOURCE_FOLDER_SEPARATOR = '|||';
+
+  const parseResourceFilename = (rawFilename = '') => {
+    const index = rawFilename.indexOf(RESOURCE_FOLDER_SEPARATOR);
+    if (index === -1) return { folder: '', name: rawFilename };
+    return {
+      folder: rawFilename.slice(0, index),
+      name: rawFilename.slice(index + RESOURCE_FOLDER_SEPARATOR.length),
+    };
+  };
+
+  const normalizedResources = resources.map((item) => {
+    const { folder, name } = parseResourceFilename(item.filename || '');
+    return {
+      ...item,
+      type: Number(item.type || 0),
+      folder,
+      displayName: Number(item.type || 0) === 2 ? item.filename : name,
+    };
+  });
+
+  const folderList = Array.from(new Set(normalizedResources
+    .filter((item) => item.type === 2)
+    .map((item) => item.displayName)
+    .concat(normalizedResources.filter((item) => item.folder).map((item) => item.folder))))
+    .filter(Boolean);
 
   useEffect(() => {
     if (!isLoggedIn() || getUser().identify !== 'student') {
@@ -47,6 +76,7 @@ const StudentDetail = () => {
     loadWorks();
     loadMessages();
     loadTopics();
+    loadResources();
   };
 
   const loadCourseInfo = async () => {
@@ -79,6 +109,17 @@ const StudentDetail = () => {
       if (res.data.code === 200) {
         setTopics(res.data.data?.topics || []);
         setDiscussionDisabled(Boolean(res.data.data?.discussionDisabled));
+      }
+    } catch (err) { console.error(err); }
+  };
+
+  const loadResources = async () => {
+    try {
+      const res = await api.post('/courseFile/list', { cid });
+      if (res.data.code === 200) {
+        setResources(res.data.data || []);
+      } else {
+        setResources([]);
       }
     } catch (err) { console.error(err); }
   };
@@ -212,10 +253,27 @@ const StudentDetail = () => {
     }
   };
 
+  const handleDownloadResource = (resource) => {
+    if (resource.type === 1) {
+      window.open(resource.filepath, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    window.open(`http://localhost:8080${resource.filepath}`, '_blank', 'noopener,noreferrer');
+  };
+
   const canManageTopic = async (topic) => {
     const user = await getStudentTopicUser();
     return topic.userId === user.userId && topic.identify === 'student';
   };
+
+  const currentFolderResources = normalizedResources.filter((item) => {
+    if (item.type === 2) return false;
+    if (resourceFolder === '__ALL__') return true;
+    if (resourceFolder === '__ROOT__') return !item.folder;
+    return item.folder === resourceFolder;
+  });
+  const attachmentResources = currentFolderResources.filter((item) => item.type === 0);
+  const linkResources = currentFolderResources.filter((item) => item.type === 1);
 
   return (
     <div style={{ minHeight: '100vh', background: '#f0f2f5' }}>
@@ -245,6 +303,7 @@ const StudentDetail = () => {
           <Tabs defaultActiveKey="work" onChange={(key) => {
             if (key === 'message') loadMessages();
             if (key === 'work') loadWorks();
+            if (key === 'resource') loadResources();
             if (key === 'topic') loadTopics();
           }}>
             <Tabs.TabPane tab={<span><FileTextOutlined /> 作业</span>} key="work">
@@ -308,6 +367,112 @@ const StudentDetail = () => {
                   )}
                 />
               )}
+            </Tabs.TabPane>
+
+            <Tabs.TabPane tab={<span><FolderOpenOutlined /> 资料</span>} key="resource">
+              <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                <Select
+                  style={{ width: 220 }}
+                  value={resourceFolder}
+                  onChange={setResourceFolder}
+                  options={[
+                    { value: '__ALL__', label: '全部资料' },
+                    { value: '__ROOT__', label: '根目录' },
+                    ...folderList.map((folder) => ({ value: folder, label: folder })),
+                  ]}
+                />
+                <Space>
+                  <Tag color="blue">学生仅可下载资料</Tag>
+                </Space>
+              </div>
+
+              <div style={{ marginBottom: 16 }}>
+                <Typography.Text strong style={{ display: 'block', marginBottom: 10 }}>文件夹</Typography.Text>
+                {folderList.length === 0 ? (
+                  <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无文件夹" />
+                ) : (
+                  <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                    {folderList.map((folder) => {
+                      const folderCount = normalizedResources.filter((item) => item.type !== 2 && item.folder === folder).length;
+                      return (
+                        <Card
+                          key={folder}
+                          size="small"
+                          hoverable
+                          style={{
+                            width: 180,
+                            borderColor: resourceFolder === folder ? '#2f69ff' : '#f0f0f0',
+                          }}
+                          onClick={() => setResourceFolder(folder)}
+                        >
+                          <Card.Meta
+                            avatar={<FolderOpenOutlined style={{ color: '#2f69ff', fontSize: 20 }} />}
+                            title={folder}
+                            description={`资料 ${folderCount} 项`}
+                          />
+                        </Card>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <Tabs defaultActiveKey="attachment">
+                <Tabs.TabPane tab="附件资源" key="attachment">
+                  {attachmentResources.length === 0 ? (
+                    <Empty description="当前目录暂无附件资源" />
+                  ) : (
+                    <List
+                      dataSource={attachmentResources}
+                      renderItem={(item) => (
+                        <List.Item
+                          actions={[
+                            <Button type="link" icon={<DownloadOutlined />} onClick={() => handleDownloadResource(item)}>下载</Button>,
+                          ]}
+                        >
+                          <List.Item.Meta
+                            avatar={<FileTextOutlined style={{ fontSize: 24, color: '#667eea' }} />}
+                            title={item.displayName}
+                            description={
+                              <div>
+                                <div>所在目录：{item.folder || '根目录'}</div>
+                                <div style={{ color: '#999', fontSize: 12, marginTop: 4 }}>上传时间：{item.uploadTime}</div>
+                              </div>
+                            }
+                          />
+                        </List.Item>
+                      )}
+                    />
+                  )}
+                </Tabs.TabPane>
+                <Tabs.TabPane tab="外链资源" key="link">
+                  {linkResources.length === 0 ? (
+                    <Empty description="当前目录暂无外链资源" />
+                  ) : (
+                    <List
+                      dataSource={linkResources}
+                      renderItem={(item) => (
+                        <List.Item
+                          actions={[
+                            <Button type="link" icon={<LinkOutlined />} onClick={() => handleDownloadResource(item)}>打开链接</Button>,
+                          ]}
+                        >
+                          <List.Item.Meta
+                            avatar={<LinkOutlined style={{ fontSize: 24, color: '#52c41a' }} />}
+                            title={item.displayName}
+                            description={
+                              <div>
+                                <div style={{ wordBreak: 'break-all' }}>{item.filepath}</div>
+                                <div style={{ color: '#999', fontSize: 12, marginTop: 4 }}>所在目录：{item.folder || '根目录'} · 添加时间：{item.uploadTime}</div>
+                              </div>
+                            }
+                          />
+                        </List.Item>
+                      )}
+                    />
+                  )}
+                </Tabs.TabPane>
+              </Tabs>
             </Tabs.TabPane>
 
             <Tabs.TabPane tab={<span><MessageOutlined /> 话题</span>} key="topic">
